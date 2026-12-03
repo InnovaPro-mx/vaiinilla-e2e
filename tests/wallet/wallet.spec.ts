@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { CUENTAS, PASSWORD } from '../../helpers/app';
-import { apiStaff, apiStaffCon, NEGOCIO_PRUEBA } from '../../helpers/api';
+import { API_URL, apiStaff, apiStaffCon, NEGOCIO_PRUEBA } from '../../helpers/api';
 
 test.describe.configure({ mode: 'serial' });
 // Wallet en usagi-pruebas. El "cliente" es la cuenta admin de QA con membresía de cliente
@@ -60,7 +60,7 @@ test('ajuste: misma Idempotency-Key no duplica el movimiento', async () => {
   const admin = await apiStaff('admin');
   const { cli, id, saldo } = await clienteYId();
   const key = crypto.randomUUID();
-  const post = () => fetch(`${process.env.API_URL ?? 'https://vaiinillaback-development.up.railway.app/api/v1'}/wallets/${id}/ajustes`, {
+  const post = () => fetch(`${API_URL}/wallets/${id}/ajustes`, {
     method: 'POST', headers: { Authorization: `Bearer ${admin.token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify({ monto: '3.00', bucket: 'pagada', motivo: 'e2e idem' }),
   });

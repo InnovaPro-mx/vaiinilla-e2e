@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { STAFF_URL } from '../playwright.config';
 import { CUENTAS, PASSWORD, Rol } from './app';
+import { exigirDevelop, urlDevelop } from './guarda';
 
-// Solo develop. El config ya bloquea dominios de producción.
-export const API_URL = process.env.API_URL ?? 'https://vaiinillaback-development.up.railway.app/api/v1';
-if (/vaiinillaback-production|api\.vaiinilla\.app/.test(API_URL)) throw new Error('API de producción bloqueada');
+// Solo develop, con lista blanca: si API_URL no es el host de develop, este import ya lanza.
+export const API_URL = urlDevelop('API_URL');
 export const NEGOCIO_PRUEBA = process.env.QA_NEGOCIO_SLUG ?? 'usagi-pruebas';
 
 let apiKeyCache: string | undefined;
@@ -47,6 +47,7 @@ export class Api {
   async call(method: string, path: string, body?: unknown, idem = true): Promise<Resp> {
     const h: Record<string, string> = { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' };
     if (idem && method !== 'GET') h['Idempotency-Key'] = randomUUID();
+    exigirDevelop('API_URL', API_URL + path);
     const r = await fetch(API_URL + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: any = {};
     try { j = await r.json(); } catch { /* sin cuerpo */ }

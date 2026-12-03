@@ -2,12 +2,13 @@
 
 Pruebas E2E con Playwright para **vaiinilla**: la landing pública y el panel del equipo (Caja, Cocina, admin).
 
-**Solo develop. Nunca producción.** La configuración se niega a correr si alguna URL apunta a `vaiinilla.app`, `www.vaiinilla.app` o `app.vaiinilla.app`.
+**Solo develop. Nunca producción.** La guarda es una lista blanca (`helpers/guarda.ts`): `LANDING_URL`, `STAFF_URL` y `API_URL` tienen que ser `https`, sin usuario, contraseña ni puerto, y con el host exacto de develop. Con cualquier otro host la configuración aborta al cargar, antes del globalSetup legal y de cualquier petición (incluido `POST /identidad/alta`). Si la variable está vacía o no existe se usa la URL de develop.
 
 | Ambiente | URL |
 |---|---|
 | Landing develop | `https://sand-user.vaiinilla.app` (`LANDING_URL`) |
 | Panel develop | `https://dev.vaiinilla.app` (`STAFF_URL`) |
+| API develop | `https://vaiinillaback-development.up.railway.app/api/v1` (`API_URL`) |
 
 ## Correr local
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { API_URL, firebaseIdToken } from './api';
+import { exigirDevelop } from './guarda';
 
 /**
  * globalSetup: antes de todas las pruebas, cada cuenta QA acepta la versión legal vigente
@@ -7,7 +8,8 @@ import { API_URL, firebaseIdToken } from './api';
  * responde 403 LEGAL_CONSENT_REQUIRED mientras la identidad no acepte, y tumba en cascada las pruebas.
  *
  * Acepta por el endpoint normal (POST /identidad/alta), igual que el reconsent-gate de web:
- * sin headers especiales ni bypass. API_URL ya bloquea producción en helpers/api.ts.
+ * sin headers especiales ni bypass. Antes de cualquier petición valida API_URL contra la lista
+ * blanca de develop (helpers/guarda.ts) y aborta toda la corrida si no coincide.
  * Es idempotente: si `meta.reconsentimiento.requerido` no es true, no llama al alta.
  * Si a una cuenta le falta un secreto, lo dice por nombre y sigue con las demás.
  * Si una cuenta falla, sigue con las demás y al final falla con todas las cuentas que fallaron.
@@ -90,6 +92,8 @@ async function aceptarSiHaceFalta(cuenta: string, email: string, password: strin
 }
 
 export default async function legalSetup() {
+  // Falla cerrado: sin un host de develop no se hace ni el login ni el POST /identidad/alta.
+  exigirDevelop('API_URL', API_URL);
   const fallas: string[] = [];
   for (const c of CUENTAS_QA) {
     const email = process.env[c.emailVar];
