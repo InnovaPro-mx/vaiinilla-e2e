@@ -24,6 +24,8 @@ Cuentas de staff (Firebase develop, negocio usagi-pruebas) vía variables de ent
 `QA_ADMIN_EMAIL`, `QA_CAJA_EMAIL`, `QA_COCINA_EMAIL` y `QA_FIREBASE_DEV_PASSWORD`.
 Sin `QA_FIREBASE_DEV_PASSWORD` (o sin los correos) las pruebas de login/staff se saltan o no corren.
 
+Antes de todo corre `helpers/legal-setup.ts` (`globalSetup`): si `GET /sesiones/accesos` dice `meta.reconsentimiento.requerido: true` para la cuenta admin QA, la acepta por `POST /identidad/alta` (el mismo endpoint que el reconsent-gate de web) y vuelve a comprobar. Si ya está aceptada no hace nada; sin `QA_ADMIN_EMAIL` o `QA_FIREBASE_DEV_PASSWORD` se salta. Solo cubre esa cuenta: caja y cocina tienen que aceptar por su lado.
+
 ## Estructura
 
 - `tests/publico/` landing
