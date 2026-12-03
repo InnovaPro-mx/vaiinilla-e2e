@@ -102,6 +102,35 @@ export async function cancelar(api: Api, id: string) {
   return api.post(`/pedidos/${id}/cancelaciones`, { version_esperada: actual.data.version, motivo: 'e2e limpieza' });
 }
 
+/**
+ * Cierra la sesión de caja activa del negocio de prueba, si hay una. Cuenta como monto final el
+ * efectivo esperado (o el fondo inicial) para no dejar diferencia en el corte. Nunca manda
+ * `forzar`: si el backend no deja cerrar (por ejemplo, cuentas abiertas) lanza el error tal cual.
+ * Devuelve la sesión que cerró, o null si no había ninguna abierta.
+ */
+export async function cerrarCajaActiva(admin: Api): Promise<any | null> {
+  const activa = await admin.get('/sesiones-caja/activa');
+  if (activa.status !== 200) throw new Error(`No pude leer la sesión de caja activa: ${activa.status} ${JSON.stringify(activa.error)}`);
+  const s = activa.data;
+  if (!s?.id) return null;
+  const monto = Number(s.efectivo_esperado ?? s.monto_inicial).toFixed(2);
+  const r = await admin.post(`/sesiones-caja/${s.id}/cerrar`, { monto_final: monto });
+  if (r.status !== 200) {
+    throw new Error(`No se pudo cerrar la caja ${s.id} (monto_final ${monto}): ${r.status} ${r.error?.code ?? ''} ${r.error?.message ?? ''} ${JSON.stringify(r.error?.details ?? '')}`);
+  }
+  return r.data;
+}
+
+/** Abre una sesión de caja con ese fondo solo si no hay una activa. Devuelve si la abrió y la sesión activa. */
+export async function abrirCajaSiFalta(caja: Api, montoInicial = '500.00'): Promise<{ abierta: boolean; sesion: any }> {
+  const activa = await caja.get('/sesiones-caja/activa');
+  if (activa.status !== 200) throw new Error(`No pude leer la sesión de caja activa: ${activa.status} ${JSON.stringify(activa.error)}`);
+  if (activa.data?.id) return { abierta: false, sesion: activa.data };
+  const r = await caja.post('/sesiones-caja', { monto_inicial: montoInicial });
+  if (r.status !== 201) throw new Error(`No se pudo abrir la caja: ${r.status} ${r.error?.code ?? ''} ${r.error?.message ?? ''}`);
+  return { abierta: true, sesion: r.data };
+}
+
 export const CLIENTE_EMAIL = process.env.QA_CLIENTE_EMAIL;
 export const CLIENTE_PASSWORD = process.env.QA_CLIENTE_PASSWORD;
 
