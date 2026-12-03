@@ -35,7 +35,7 @@ export async function firebaseIdToken(email: string, password = PASSWORD!): Prom
     body: JSON.stringify({ email, password, returnSecureToken: true }),
   });
   const j: any = await r.json();
-  if (!r.ok) throw new Error(`Firebase login ${email}: ${j?.error?.message}`);
+  if (!r.ok) throw new Error(`Firebase login falló: ${j?.error?.message}`);
   return j.idToken;
 }
 
