@@ -2,12 +2,13 @@
 
 Pruebas E2E con Playwright para **vaiinilla**: la landing pública y el panel del equipo (Caja, Cocina, admin).
 
-**Solo develop. Nunca producción.** La configuración se niega a correr si alguna URL apunta a `vaiinilla.app`, `www.vaiinilla.app` o `app.vaiinilla.app`.
+**Solo develop. Nunca producción.** La guarda es una lista blanca (`helpers/guarda.ts`): `LANDING_URL`, `STAFF_URL` y `API_URL` tienen que ser `https`, sin usuario, contraseña ni puerto, y con el host exacto de develop. Con cualquier otro host la configuración aborta al cargar, antes del globalSetup legal y de cualquier petición (incluido `POST /identidad/alta`). Si la variable está vacía o no existe se usa la URL de develop.
 
 | Ambiente | URL |
 |---|---|
 | Landing develop | `https://sand-user.vaiinilla.app` (`LANDING_URL`) |
 | Panel develop | `https://dev.vaiinilla.app` (`STAFF_URL`) |
+| API develop | `https://vaiinillaback-development.up.railway.app/api/v1` (`API_URL`) |
 
 ## Correr local
 
@@ -23,6 +24,8 @@ npm run test:staff
 Cuentas de staff (Firebase develop, negocio usagi-pruebas) vía variables de entorno / secrets de Actions:
 `QA_ADMIN_EMAIL`, `QA_CAJA_EMAIL`, `QA_COCINA_EMAIL` y `QA_FIREBASE_DEV_PASSWORD`.
 Sin `QA_FIREBASE_DEV_PASSWORD` (o sin los correos) las pruebas de login/staff se saltan o no corren.
+
+Antes de todo corre `helpers/legal-setup.ts` (`globalSetup`): recorre las cuentas QA (admin, caja, cocina, cliente y otro admin) y, si `GET /sesiones/accesos` dice `meta.reconsentimiento.requerido: true`, la acepta por `POST /identidad/alta` (el mismo endpoint que el reconsent-gate de web) y vuelve a comprobar. Si ya está aceptada no hace nada. Si a una cuenta le falta un secreto, lo dice por nombre y sigue con las demás. Si alguna cuenta no logra aceptar, al final la corrida falla diciendo cuál, sin imprimir correos, contraseñas ni tokens.
 
 ## Estructura
 
@@ -48,7 +51,7 @@ Reglas para flujos: solo en usagi-pruebas, encender banderas solo ahí y restaur
 | `wallet/wallet.spec.ts` | Ajustes solo admin (caja/cocina/cliente 403); validaciones (monto 0, bucket, motivo); nunca saldo negativo (422 `INSUFFICIENT_WALLET_BALANCE`); par +/- restaura saldo; Idempotency-Key no duplica; IDOR desde cafe-pruebas; pagar con saldo insuficiente; reglas de cashback solo admin y rechazo de valores inválidos |
 | `reservas/padel.spec.ts` | padel-pruebas: reservar (monto = precio×duración), traslape 409 `SLOT_TAKEN`, carrera de 3 → solo 1, cancelar libera y no se cancela dos veces, fuera de horario/pasado/fuera de rango/bloque/duración/sin zona, permisos e IDOR. Cancela todo en `afterAll` |
 | `caja/sesiones.spec.ts` | Doble apertura → 409 sin cambiar la sesión; cocina no abre/cierra; cerrar id inexistente 404; montos inválidos; cobro insuficiente rechazado; doble cobro rechazado; cancelación tras cobro con cambio no devuelve más del total |
-| `cocina/barra.spec.ts` (proyecto `banderas`) | Enciende `barra_prepara`, pedido de barra pasa por preparando → listo, **restaura el valor previo**; cocina no puede cambiar banderas. Corre después de `staff` para no interferir |
+| `cocina/barra.spec.ts` (proyecto `banderas`) | El backend no deja cambiar `barra_prepara` con caja abierta (409 `OPEN_CASH_SESSION`): cierra la caja con el admin (`cerrarCajaActiva`, sin `forzar`; si hay cuentas abiertas falla con ese error), enciende `barra_prepara`, reabre caja para cobrar, pedido de barra pasa por preparando → listo; al final, pase o falle y aunque falle algún paso de la limpieza, cancela el pedido, cierra caja, **restaura el valor previo**, lo verifica y deja la caja abierta con QA_CAJA (`abrirCajaSiFalta`); los errores de limpieza se juntan sin tapar el fallo original. Cocina no puede cambiar banderas. Corre después de `staff` para no interferir |
 | `staff/panel-admin.spec.ts` | Admin recorre menú, pedidos, cashback, flujo, espacios, invitaciones, configuración, reportes, POS, cocina: sin pantalla blanca, sin pantalla de error, sin errores JS, sin `console.error`, sin peticiones ni enlaces a producción |
 | `publico/directorio.spec.ts` | Reposterías del directorio nunca con más de 2 decimales de coordenada; sin campos privados; parámetros basura sin 500; A1 informativo (orden por coordenada exacta, issue back#162) |
 | `regresiones/qr-intentos.spec.ts` | 15 QR falsos al entregar: nunca entrega; anota B4 (hoy: todos 422, sin 429) |

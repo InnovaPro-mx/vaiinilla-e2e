@@ -1,18 +1,16 @@
 import { defineConfig, devices } from '@playwright/test';
+import { urlDevelop } from './helpers/guarda';
 
-// Solo develop. Nunca apuntar a producción.
-export const LANDING_URL = process.env.LANDING_URL ?? 'https://sand-user.vaiinilla.app';
-export const STAFF_URL = process.env.STAFF_URL ?? 'https://dev.vaiinilla.app';
-
-for (const u of [LANDING_URL, STAFF_URL]) {
-  const host = new URL(u).hostname;
-  if (['vaiinilla.app', 'www.vaiinilla.app', 'app.vaiinilla.app'].includes(host)) {
-    throw new Error(`Bloqueado: ${u} es producción. Este repo solo corre contra develop.`);
-  }
-}
+// Solo develop, con lista blanca (helpers/guarda.ts): cualquier otro host aborta aquí, al cargar
+// el config, antes del globalSetup y de cualquier petición. API_URL se valida aquí también.
+export const LANDING_URL = urlDevelop('LANDING_URL');
+export const STAFF_URL = urlDevelop('STAFF_URL');
+urlDevelop('API_URL');
 
 export default defineConfig({
   testDir: './tests',
+  // Una sola vez antes de todo: la cuenta admin QA acepta la versión legal vigente si el back la pide.
+  globalSetup: './helpers/legal-setup.ts',
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
