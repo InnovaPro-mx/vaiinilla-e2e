@@ -8,8 +8,8 @@ import { apiStaff, productosMixtos, transicion, cancelar, cerrarCajaActiva, abri
 //   1. cierra la caja con el admin (sin forzar) y enciende la bandera;
 //   2. reabre la caja con QA_CAJA para que el pedido se pueda cobrar al momento (sin caja abierta
 //      `cobrar_ahora` no cobra y el pedido se queda por cobrar, sin poder pasar a preparando);
-//   3. en el finally: cancela el pedido, vuelve a cerrar la caja, restaura la bandera con la caja
-//      cerrada y la verifica, y al final deja la caja abierta con QA_CAJA, pase o falle.
+//   3. al final, pase o falle: cancela el pedido, vuelve a cerrar la caja, restaura la bandera con la
+//      caja cerrada y la verifica, y deja la caja abierta con QA_CAJA. Cada paso corre aunque falle otro.
 function detalle(r: { status: number; error: any }) {
   return `${r.status} ${r.error?.code ?? ''} ${JSON.stringify(r.error?.details?.[0]?.reason_codes ?? r.error ?? '')}`;
 }
@@ -22,15 +22,15 @@ test('barra_prepara encendida: pedido de barra pasa por preparando → listo y s
   const previo = (await admin.get('/establecimiento/configuracion')).data.barra_prepara;
   const cambiar = previo !== true;
   let tocoCaja = false; // cerró la caja de los tests de caja o abrió una a mitad del test
-  let encendida = false;
   let id: string | undefined;
+  let fallo: unknown;
+  let fallido = false;
   try {
     if (cambiar) {
       // Si no deja cerrar (cuentas abiertas, etc.) truena aquí con el error del backend.
       tocoCaja = (await cerrarCajaActiva(admin)) !== null;
       const on = await admin.patch('/establecimiento/configuracion', { barra_prepara: true });
       expect(on.status, `encender barra_prepara: ${detalle(on)}`).toBe(200);
-      encendida = true;
       tocoCaja = (await abrirCajaSiFalta(caja, '500.00')).abierta || tocoCaja;
     }
     const { barra } = await productosMixtos(caja);
@@ -44,23 +44,42 @@ test('barra_prepara encendida: pedido de barra pasa por preparando → listo y s
     const listo = await transicion(caja, id!, 'listo');
     expect(listo.status, JSON.stringify(listo.error)).toBe(201);
     expect((await caja.get(`/pedidos/${id}`)).data.estado).toBe('listo');
-  } finally {
-    try {
-      if (id) {
-        const c = await cancelar(admin, id);
-        expect(['cancelado', 'entregado'], `cancelar pedido ${id}: ${detalle(c)}`).toContain((await admin.get(`/pedidos/${id}`)).data?.estado);
-      }
-      if (encendida) {
-        await cerrarCajaActiva(admin);
-        const off = await admin.patch('/establecimiento/configuracion', { barra_prepara: previo });
-        expect(off.status, `restaurar barra_prepara: ${detalle(off)}`).toBe(200);
-      }
-      expect((await admin.get('/establecimiento/configuracion')).data.barra_prepara, 'bandera restaurada').toBe(previo);
-    } finally {
-      // Deja la caja como la dejan los tests de caja: abierta con QA_CAJA.
-      if (tocoCaja) await abrirCajaSiFalta(caja, '500.00');
-    }
+  } catch (e) {
+    fallo = e;
+    fallido = true;
   }
+
+  // Limpieza: cada paso corre aunque falle el anterior. Los errores se juntan y se lanzan al
+  // final; si el test ya había fallado, se lanza ese error y los de limpieza van como anotación.
+  const errores: string[] = [];
+  const paso = async (nombre: string, fn: () => Promise<unknown>) => {
+    try { await fn(); } catch (e) { errores.push(`${nombre}: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  await paso('cancelar pedido', async () => {
+    if (!id) return;
+    const c = await cancelar(admin, id);
+    expect(['cancelado', 'entregado'], `cancelar pedido ${id}: ${detalle(c)}`).toContain((await admin.get(`/pedidos/${id}`)).data?.estado);
+  });
+  // Se restaura según el valor real, por si el PATCH se aplicó aunque la respuesta no fue 200.
+  const hayQueRestaurar = async () => (await admin.get('/establecimiento/configuracion')).data?.barra_prepara !== previo;
+  await paso('cerrar caja antes de restaurar', async () => { if (await hayQueRestaurar()) await cerrarCajaActiva(admin); });
+  await paso('restaurar barra_prepara', async () => {
+    if (!(await hayQueRestaurar())) return;
+    const off = await admin.patch('/establecimiento/configuracion', { barra_prepara: previo });
+    expect(off.status, `restaurar barra_prepara: ${detalle(off)}`).toBe(200);
+  });
+  await paso('verificar bandera', async () => {
+    expect((await admin.get('/establecimiento/configuracion')).data?.barra_prepara, 'bandera restaurada').toBe(previo);
+  });
+  // Deja la caja como la dejan los tests de caja: abierta con QA_CAJA.
+  await paso('reabrir caja', async () => { if (tocoCaja) await abrirCajaSiFalta(caja, '500.00'); });
+
+  if (errores.length) {
+    test.info().annotations.push({ type: 'limpieza con errores', description: errores.join(' | ') });
+    console.error(`[barra] limpieza con errores: ${errores.join(' | ')}`);
+  }
+  if (fallido) throw fallo;
+  if (errores.length) throw new Error(`Limpieza incompleta: ${errores.join(' | ')}`);
 });
 
 test('cocina no puede cambiar banderas del negocio', async () => {
