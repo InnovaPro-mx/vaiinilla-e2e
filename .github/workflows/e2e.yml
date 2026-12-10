@@ -1,7 +1,8 @@
 name: e2e
 on:
-  push: { branches: [main, develop] }
-  pull_request: { branches: [main, develop] }
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
 permissions: { contents: read }
 # Un solo run a la vez: las pruebas de domicilio prenden banderas en usagi-pruebas y restauran su valor previo.
@@ -12,8 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm install
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
         env:
