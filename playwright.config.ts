@@ -13,6 +13,8 @@ for (const u of [LANDING_URL, STAFF_URL]) {
 
 export default defineConfig({
   testDir: './tests',
+  // Una sola vez antes de todo: la cuenta admin QA acepta la versión legal vigente si el back la pide.
+  globalSetup: './helpers/legal-setup.ts',
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
