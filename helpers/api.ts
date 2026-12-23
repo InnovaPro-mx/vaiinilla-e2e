@@ -145,3 +145,38 @@ export async function apiCliente(): Promise<Api> {
   if (!r.ok) throw new Error(`contexto-cliente: ${r.status} ${j?.error?.code} ${JSON.stringify(j?.error?.details ?? '')}`);
   return new Api(j.data.access_token, 'cliente', j.data.contexto?.establecimiento_id);
 }
+
+/**
+ * Busca la devolución de un pedido sin depender del tope de filas del listado (el back corta en 200).
+ * Pide `pedido_id` (filtro del back, VB-DEV-LIST-01) con `estado=todas` y además recorre páginas con
+ * `limit`/`offset`; compara siempre por `pedido_id`, así que si el back ignora un parámetro no da falso positivo.
+ * Devuelve la devolución (o null) y qué se vio, para armar un mensaje de falla útil.
+ */
+export async function buscarDevolucionDePedido(caja: Api, pedidoId: string, estado = 'todas') {
+  const limit = 200;
+  const maxPaginas = 50;
+  let status = 0;
+  let vistas = 0;
+  let paginas = 0;
+  let primeraAnterior: string | undefined;
+  let offsetIgnorado = false;
+  for (let offset = 0, i = 0; i < maxPaginas; i++, offset += limit) {
+    const r = await caja.get(`/devoluciones?pedido_id=${encodeURIComponent(pedidoId)}&estado=${estado}&limit=${limit}&offset=${offset}`);
+    status = r.status;
+    paginas++;
+    if (r.status !== 200 || !Array.isArray(r.data)) return { devolucion: null, status, vistas, paginas, offsetIgnorado, error: r.error };
+    const hallada = r.data.find((d: any) => d.pedido_id === pedidoId);
+    if (hallada) return { devolucion: hallada, status, vistas: vistas + r.data.length, paginas, offsetIgnorado, error: null };
+    const primera = r.data[0]?.id;
+    if (paginas > 1 && primera === primeraAnterior) { offsetIgnorado = true; break; } // el back ignora offset: página repetida
+    vistas += r.data.length;
+    if (r.data.length < limit) break; // última página
+    primeraAnterior = primera;
+  }
+  return { devolucion: null, status, vistas, paginas, offsetIgnorado, error: null };
+}
+
+/** Texto para un mensaje de falla de buscarDevolucionDePedido. */
+export function resumenBusqueda(b: Awaited<ReturnType<typeof buscarDevolucionDePedido>>) {
+  return `GET /devoluciones respondió ${b.status}, ${b.vistas} filas distintas vistas en ${b.paginas} página(s)${b.offsetIgnorado ? ', el back ignora offset y pedido_id (falta VB-DEV-LIST-01)' : ''}${b.error ? ' ' + JSON.stringify(b.error) : ''}`;
+}
