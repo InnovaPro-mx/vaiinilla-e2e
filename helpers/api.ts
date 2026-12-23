@@ -159,17 +159,24 @@ export async function buscarDevolucionDePedido(caja: Api, pedidoId: string, esta
   let vistas = 0;
   let paginas = 0;
   let primeraAnterior: string | undefined;
+  let offsetIgnorado = false;
   for (let offset = 0, i = 0; i < maxPaginas; i++, offset += limit) {
     const r = await caja.get(`/devoluciones?pedido_id=${encodeURIComponent(pedidoId)}&estado=${estado}&limit=${limit}&offset=${offset}`);
     status = r.status;
     paginas++;
-    if (r.status !== 200 || !Array.isArray(r.data)) return { devolucion: null, status, vistas, paginas, error: r.error };
+    if (r.status !== 200 || !Array.isArray(r.data)) return { devolucion: null, status, vistas, paginas, offsetIgnorado, error: r.error };
     const hallada = r.data.find((d: any) => d.pedido_id === pedidoId);
-    if (hallada) return { devolucion: hallada, status, vistas: vistas + r.data.length, paginas, error: null };
-    vistas += r.data.length;
+    if (hallada) return { devolucion: hallada, status, vistas: vistas + r.data.length, paginas, offsetIgnorado, error: null };
     const primera = r.data[0]?.id;
-    if (r.data.length < limit || primera === primeraAnterior) break; // última página, o el back ignora offset
+    if (paginas > 1 && primera === primeraAnterior) { offsetIgnorado = true; break; } // el back ignora offset: página repetida
+    vistas += r.data.length;
+    if (r.data.length < limit) break; // última página
     primeraAnterior = primera;
   }
-  return { devolucion: null, status, vistas, paginas, error: null };
+  return { devolucion: null, status, vistas, paginas, offsetIgnorado, error: null };
+}
+
+/** Texto para un mensaje de falla de buscarDevolucionDePedido. */
+export function resumenBusqueda(b: Awaited<ReturnType<typeof buscarDevolucionDePedido>>) {
+  return `GET /devoluciones respondió ${b.status}, ${b.vistas} filas distintas vistas en ${b.paginas} página(s)${b.offsetIgnorado ? ', el back ignora offset y pedido_id (falta VB-DEV-LIST-01)' : ''}${b.error ? ' ' + JSON.stringify(b.error) : ''}`;
 }

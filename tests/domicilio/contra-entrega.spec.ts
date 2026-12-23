@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PASSWORD } from '../../helpers/app';
-import { apiCliente, apiStaff, buscarDevolucionDePedido, CLIENTE_EMAIL, CLIENTE_PASSWORD, NEGOCIO_PRUEBA, productosMixtos } from '../../helpers/api';
+import { apiCliente, apiStaff, buscarDevolucionDePedido, CLIENTE_EMAIL, CLIENTE_PASSWORD, NEGOCIO_PRUEBA, productosMixtos, resumenBusqueda } from '../../helpers/api';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -18,6 +18,8 @@ test('domicilio: pago en la puerta y cancelar después va a devoluciones (no al 
   const previo = Object.fromEntries(FLAGS.map((k) => [k, conf.data[k] === true]));
   let pedidoId: string | undefined;
   let termino = false;
+  let cancelado = false;
+  let devolucionId: string | undefined;
 
   try {
     const on = await admin.patch('/establecimiento/configuracion', { reparto_activo: true, permite_contra_entrega: true });
@@ -54,28 +56,32 @@ test('domicilio: pago en la puerta y cancelar después va a devoluciones (no al 
     const p = await admin.get(`/pedidos/${id}`);
     const c = await admin.post(`/pedidos/${id}/cancelaciones`, { version_esperada: p.data.version });
     expect(c.status, JSON.stringify(c.error)).toBe(201);
+    cancelado = true;
     const b = await buscarDevolucionDePedido(await apiStaff('caja'), id, 'pendiente');
     expect(
       b.devolucion,
-      `no hay devolución pendiente del pedido ${id}: GET /devoluciones respondió ${b.status}, ${b.vistas} filas vistas en ${b.paginas} página(s)${b.error ? ' ' + JSON.stringify(b.error) : ''}`,
+      `no hay devolución pendiente del pedido ${id}: ${resumenBusqueda(b)}`,
     ).toBeTruthy();
+    devolucionId = b.devolucion.id;
     termino = true;
   } finally {
     // Cada paso con su try/catch: un fallo de limpieza no tapa el fallo del test ni impide restaurar las banderas.
     const errores: string[] = [];
     // El pedido cancelado deja una devolución pendiente: Caja la confirma para que no se acumule.
     // `otro` con nota no mueve el cajón, así que no hace falta abrir caja.
-    if (pedidoId) {
+    if (pedidoId && cancelado) {
       try {
         const caja = await apiStaff('caja');
-        const b = await buscarDevolucionDePedido(caja, pedidoId, 'pendiente');
-        if (b.devolucion) {
-          const ok = await caja.post(`/devoluciones/${b.devolucion.id}/confirmaciones`, { metodo: 'otro', nota: 'e2e limpieza' });
+        if (!devolucionId) {
+          const b = await buscarDevolucionDePedido(caja, pedidoId, 'pendiente');
+          devolucionId = b.devolucion?.id;
+          if (!devolucionId) errores.push(`no encontré la devolución de ${pedidoId} para limpiarla: ${resumenBusqueda(b)}`);
+        }
+        if (devolucionId) {
+          const ok = await caja.post(`/devoluciones/${devolucionId}/confirmaciones`, { metodo: 'otro', nota: 'e2e limpieza' });
           if (ok.status !== 200 && ok.error?.code !== 'REFUND_ALREADY_DONE') {
-            errores.push(`no se pudo confirmar la devolución ${b.devolucion.id}: ${ok.status} ${ok.error?.code ?? ''} ${ok.error?.message ?? ''}`);
+            errores.push(`no se pudo confirmar la devolución ${devolucionId}: ${ok.status} ${ok.error?.code ?? ''} ${ok.error?.message ?? ''}`);
           }
-        } else if (b.status !== 200) {
-          errores.push(`no se pudo buscar la devolución de ${pedidoId} para limpiarla: ${b.status}`);
         }
       } catch (e) {
         errores.push(`limpieza de la devolución de ${pedidoId}: ${(e as Error).message}`);
