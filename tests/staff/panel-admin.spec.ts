@@ -11,6 +11,18 @@ const PROD = /(^|\/\/)(app\.|www\.)?vaiinilla\.app|vaiinillaback-production|lkll
  * ruta con el historial del navegador, que el router de la app atiende igual.
  */
 async function irEnSpa(page: Page, ruta: string) {
+  const antes = new URL(page.url()).pathname;
+  // Cuenta los replaceState: el router redirige con replace, y eso permite distinguir una redirección
+  // legítima a /app (la URL no cambia si ya estábamos en /app) de «no navegó».
+  await page.evaluate(() => {
+    const w = window as any;
+    if (!w.__replaces) {
+      w.__replaces = { n: 0 };
+      const orig = history.replaceState.bind(history);
+      history.replaceState = (...a: Parameters<History['replaceState']>) => { w.__replaces.n++; return orig(...a); };
+    }
+    w.__replaces.n = 0;
+  });
   const enlace = page.locator(`a[href="${ruta}"]:visible`).first();
   if (await enlace.count()) {
     await enlace.click();
@@ -20,8 +32,19 @@ async function irEnSpa(page: Page, ruta: string) {
       window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
     }, ruta);
   }
-  // Un rol puede redirigir la ruta; lo que se revisa es la pantalla a la que llegó, no la URL exacta.
-  await page.waitForURL((u) => u.pathname.startsWith('/app'), { timeout: 20_000 });
+  const norm = (p: string) => (p.length > 1 ? p.replace(/\/$/, '') : p);
+  // Si la ruta pedida es la actual no hay cambio que esperar. Si es otra, la URL tiene que cambiar:
+  // si no, las aserciones revisarían la pantalla anterior y el test pasaría sin visitar la ruta.
+  if (norm(ruta) !== norm(antes)) {
+    const cambio = () => page.evaluate((a) => location.pathname.replace(/(.)\/$/, '$1') !== a || (window as any).__replaces?.n > 0, norm(antes));
+    await expect
+      .poll(cambio, { timeout: 10_000, message: `No navegó a ${ruta}: se quedó en ${page.url()}` })
+      .toBe(true);
+  }
+  // Puede terminar en la ruta pedida o en /app (la web redirige las rutas que no existen o no son del rol).
+  const final = norm(new URL(page.url()).pathname);
+  expect([norm(ruta), '/app'], `${ruta} terminó en ${page.url()}`).toContain(final);
+  test.info().annotations.push({ type: 'ruta', description: `${ruta} -> ${final}${final === norm(ruta) ? '' : ' (redirigió)'}` });
 }
 
 test('admin: pantallas sin consola roja ni producción', async ({ page }) => {
