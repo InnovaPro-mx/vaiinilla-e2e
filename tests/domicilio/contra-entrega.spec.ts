@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PASSWORD } from '../../helpers/app';
-import { apiCliente, apiStaff, CLIENTE_EMAIL, CLIENTE_PASSWORD, NEGOCIO_PRUEBA, productosMixtos } from '../../helpers/api';
+import { apiCliente, apiStaff, buscarDevolucionDePedido, CLIENTE_EMAIL, CLIENTE_PASSWORD, NEGOCIO_PRUEBA, productosMixtos } from '../../helpers/api';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -16,6 +16,8 @@ test('domicilio: pago en la puerta y cancelar después va a devoluciones (no al 
   const conf = await admin.get('/establecimiento/configuracion');
   expect(conf.data?.tienda_url ?? '').toContain(NEGOCIO_PRUEBA); // guarda: nunca otro negocio
   const previo = Object.fromEntries(FLAGS.map((k) => [k, conf.data[k] === true]));
+  let pedidoId: string | undefined;
+  let termino = false;
 
   try {
     const on = await admin.patch('/establecimiento/configuracion', { reparto_activo: true, permite_contra_entrega: true });
@@ -30,6 +32,7 @@ test('domicilio: pago en la puerta y cancelar después va a devoluciones (no al 
     });
     expect(creado.status, JSON.stringify(creado.error)).toBe(201);
     const id = creado.data.id;
+    pedidoId = id;
     expect(creado.data.estado).toBe('cobrado');
 
     let r = await admin.post(`/pedidos/${id}/en-camino`);
@@ -51,12 +54,43 @@ test('domicilio: pago en la puerta y cancelar después va a devoluciones (no al 
     const p = await admin.get(`/pedidos/${id}`);
     const c = await admin.post(`/pedidos/${id}/cancelaciones`, { version_esperada: p.data.version });
     expect(c.status, JSON.stringify(c.error)).toBe(201);
-    const devs = await (await apiStaff('caja')).get('/devoluciones');
-    expect(JSON.stringify(devs.data)).toContain(id);
+    const b = await buscarDevolucionDePedido(await apiStaff('caja'), id, 'pendiente');
+    expect(
+      b.devolucion,
+      `no hay devolución pendiente del pedido ${id}: GET /devoluciones respondió ${b.status}, ${b.vistas} filas vistas en ${b.paginas} página(s)${b.error ? ' ' + JSON.stringify(b.error) : ''}`,
+    ).toBeTruthy();
+    termino = true;
   } finally {
-    const off = await admin.patch('/establecimiento/configuracion', previo);
-    expect(off.status, `no se pudieron restaurar ${FLAGS.join(', ')}`).toBe(200);
-    const fin = (await admin.get('/establecimiento/configuracion')).data;
-    for (const k of FLAGS) expect(fin[k], `${k} restaurada`).toBe(previo[k]);
+    // Cada paso con su try/catch: un fallo de limpieza no tapa el fallo del test ni impide restaurar las banderas.
+    const errores: string[] = [];
+    // El pedido cancelado deja una devolución pendiente: Caja la confirma para que no se acumule.
+    // `otro` con nota no mueve el cajón, así que no hace falta abrir caja.
+    if (pedidoId) {
+      try {
+        const caja = await apiStaff('caja');
+        const b = await buscarDevolucionDePedido(caja, pedidoId, 'pendiente');
+        if (b.devolucion) {
+          const ok = await caja.post(`/devoluciones/${b.devolucion.id}/confirmaciones`, { metodo: 'otro', nota: 'e2e limpieza' });
+          if (ok.status !== 200 && ok.error?.code !== 'REFUND_ALREADY_DONE') {
+            errores.push(`no se pudo confirmar la devolución ${b.devolucion.id}: ${ok.status} ${ok.error?.code ?? ''} ${ok.error?.message ?? ''}`);
+          }
+        } else if (b.status !== 200) {
+          errores.push(`no se pudo buscar la devolución de ${pedidoId} para limpiarla: ${b.status}`);
+        }
+      } catch (e) {
+        errores.push(`limpieza de la devolución de ${pedidoId}: ${(e as Error).message}`);
+      }
+    }
+    try {
+      const off = await admin.patch('/establecimiento/configuracion', previo);
+      if (off.status !== 200) errores.push(`no se pudieron restaurar ${FLAGS.join(', ')}: ${off.status}`);
+      const fin = (await admin.get('/establecimiento/configuracion')).data;
+      for (const k of FLAGS) if (fin?.[k] !== previo[k]) errores.push(`${k} no quedó restaurada`);
+    } catch (e) {
+      errores.push(`restaurar banderas: ${(e as Error).message}`);
+    }
+    if (errores.length) console.error('Limpieza con errores:', errores.join(' | '));
+    // Si el cuerpo ya falló, ese es el error que se reporta; la limpieza solo lo avisa en consola.
+    if (termino) expect(errores, 'limpieza del test').toEqual([]);
   }
 });
