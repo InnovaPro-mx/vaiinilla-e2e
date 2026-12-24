@@ -63,11 +63,44 @@ export async function apiStaff(rol: Rol): Promise<Api> {
   return apiStaffCon(CUENTAS[rol]!, PASSWORD!, NEGOCIO_PRUEBA, ROL_API[rol]);
 }
 
+const ACCESOS_REINTENTOS = 3;
+const ACCESOS_ESPERA_MAX_MS = 65_000;
+
+/** Segundos de un `Retry-After` (número o fecha HTTP); null si falta o no se entiende. */
+export function segundosRetryAfter(valor: string | null): number | null {
+  if (!valor) return null;
+  const n = Number(valor);
+  if (Number.isFinite(n) && n >= 0) return n;
+  const t = Date.parse(valor);
+  return Number.isNaN(t) ? null : Math.max(0, Math.ceil((t - Date.now()) / 1000));
+}
+
+/**
+ * Lee `GET /sesiones/accesos`. Ante un 429 reintenta respetando `Retry-After` (con tope de espera y de
+ * intentos). Cualquier respuesta no 2xx lanza un error con el status, el código y el `Retry-After` reales:
+ * nunca se confunde con «no tiene acceso».
+ */
+export async function leerAccesos(h: Record<string, string>): Promise<any> {
+  for (let intento = 1; ; intento++) {
+    const r = await fetch(`${API_URL}/sesiones/accesos`, { headers: h });
+    let j: any = {};
+    try { j = await r.json(); } catch { /* sin cuerpo */ }
+    if (r.ok) return j;
+    const retryRaw = r.headers.get('retry-after');
+    const espera = segundosRetryAfter(retryRaw);
+    if (r.status === 429 && intento < ACCESOS_REINTENTOS && espera !== null && espera * 1000 <= ACCESOS_ESPERA_MAX_MS) {
+      await new Promise((ok) => setTimeout(ok, Math.max(espera, 1) * 1000));
+      continue;
+    }
+    throw new Error(`GET /sesiones/accesos respondió ${r.status} ${j?.error?.code ?? ''} (Retry-After: ${retryRaw ?? 'no vino'}; intento ${intento} de ${ACCESOS_REINTENTOS})`.replace(/\s+/g, ' '));
+  }
+}
+
 /** Login de cualquier cuenta de staff en un negocio (slug) y rol API dados. Solo develop. */
 export async function apiStaffCon(email: string, password: string, slug: string, rolApi: string): Promise<Api> {
   const idToken = await firebaseIdToken(email, password);
   const h = { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' };
-  const acc: any = await (await fetch(`${API_URL}/sesiones/accesos`, { headers: h })).json();
+  const acc = await leerAccesos(h);
   const lista: any[] = acc?.data ?? [];
   const delNegocio = lista.filter((a) => (a.establecimiento?.slug ?? '') === slug || JSON.stringify(a).includes(`"${slug}"`));
   const m = delNegocio.find((a) => a.rol === rolApi) ?? delNegocio[0];
