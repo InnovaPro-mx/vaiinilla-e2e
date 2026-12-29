@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { PASSWORD } from '../../helpers/app';
 import { apiStaff, productosMixtos, API_URL } from '../../helpers/api';
+import { fetchDevelop } from '../../helpers/guarda';
 
 // Sesiones de caja. No cerramos la sesión compartida de usagi-pruebas (cambiaría el corte de
 // todos); probamos lo que no la altera.
@@ -27,7 +28,7 @@ test('abrir/cerrar: permisos y validaciones', async () => {
     expect(r.status, `monto_inicial ${m}`).toBeGreaterThanOrEqual(400);
     expect(r.status).toBeLessThan(500);
   }
-  expect((await fetch(API_URL + '/sesiones-caja/activa')).status).toBe(401);
+  expect((await fetchDevelop(API_URL + '/sesiones-caja/activa')).status).toBe(401);
 });
 
 test('cobrar en efectivo: monto menor al total rechazado; cobro → cancelación devuelve exacto', async () => {

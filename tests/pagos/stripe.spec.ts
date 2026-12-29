@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { CUENTAS, PASSWORD } from '../../helpers/app';
 import { API_URL, apiStaff, apiStaffCon, NEGOCIO_PRUEBA, productosMixtos, cancelar } from '../../helpers/api';
+import { fetchDevelop } from '../../helpers/guarda';
 
 // Stripe: no hay llaves de prueba en CI ni cuenta conectada en usagi-pruebas, así que no se
 // puede completar un checkout. Probamos que el backend rechace intentos inválidos SIN cobrar.
@@ -9,7 +10,7 @@ const BASE = API_URL.replace(/\/api\/v1$/, '');
 test('webhook de Stripe sin firma o con firma falsa → rechazado', async () => {
   const evento = JSON.stringify({ id: 'evt_e2e', type: 'payment_intent.succeeded', data: { object: { id: 'pi_falso', metadata: {} } } });
   for (const headers of <Record<string, string>[]>[{ 'Content-Type': 'application/json' }, { 'Content-Type': 'application/json', 'Stripe-Signature': 't=1,v1=deadbeef' }]) {
-    const r = await fetch(BASE + '/webhooks/stripe', { method: 'POST', headers, body: evento });
+    const r = await fetchDevelop(BASE + '/webhooks/stripe', { method: 'POST', headers, body: evento });
     expect(r.status, `webhook ${JSON.stringify(headers)}`).toBeGreaterThanOrEqual(400);
     expect(r.status).toBeLessThan(500);
   }
@@ -22,7 +23,7 @@ test('pago/stripe: pedido inexistente 404, staff 403, sin token 401', async () =
   const uuid = '00000000-0000-4000-8000-000000000000';
   expect((await cliente.post(`/pedidos/${uuid}/pago/stripe`)).status).toBe(404);
   expect((await caja.post(`/pedidos/${uuid}/pago/stripe`)).status).toBe(403);
-  const r = await fetch(`${API_URL}/pedidos/${uuid}/pago/stripe`, { method: 'POST' });
+  const r = await fetchDevelop(`${API_URL}/pedidos/${uuid}/pago/stripe`, { method: 'POST' });
   expect(r.status).toBe(401);
 });
 
