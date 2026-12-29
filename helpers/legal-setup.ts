@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { API_URL, firebaseIdToken } from './api';
+import { exigirDevelop, fetchDevelop } from './guarda';
 
 /**
  * globalSetup: antes de todas las pruebas, cada cuenta QA acepta la versión legal vigente
@@ -38,7 +39,7 @@ function redactar(texto: string): string {
 }
 
 async function leerReconsentimiento(idToken: string): Promise<Reconsentimiento> {
-  const r = await fetch(`${API_URL}/sesiones/accesos`, {
+  const r = await fetchDevelop(`${API_URL}/sesiones/accesos`, {
     headers: { Authorization: `Bearer ${idToken}` },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -65,7 +66,7 @@ async function aceptarSiHaceFalta(cuenta: string, email: string, password: strin
   }
 
   console.log(`[legal-setup] ${cuenta}: debe aceptar términos ${antes.terminos_version} y privacidad ${antes.privacidad_version}; POST /identidad/alta`);
-  const r = await fetch(`${API_URL}/identidad/alta`, {
+  const r = await fetchDevelop(`${API_URL}/identidad/alta`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
     body: JSON.stringify({
@@ -90,6 +91,8 @@ async function aceptarSiHaceFalta(cuenta: string, email: string, password: strin
 }
 
 export default async function legalSetup() {
+  // Falla cerrado: sin un host de develop no se hace ni el login ni el POST /identidad/alta.
+  exigirDevelop('API_URL', API_URL);
   const fallas: string[] = [];
   for (const c of CUENTAS_QA) {
     const email = process.env[c.emailVar];

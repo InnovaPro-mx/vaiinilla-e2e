@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { CUENTAS, entrar, PASSWORD, Rol } from '../../helpers/app';
 import { API_URL, firebaseIdToken } from '../../helpers/api';
+import { fetchDevelop } from '../../helpers/guarda';
 
 test('contraseña incorrecta se rechaza en la UI y no abre sesión', async ({ page }) => {
   await page.goto('/');
@@ -17,7 +18,7 @@ test('Firebase rechaza contraseña incorrecta (API)', async () => {
 
 test('API rechaza peticiones sin token o con token basura (401)', async () => {
   for (const h of [{}, { Authorization: 'Bearer basura' }, { Authorization: 'Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.' }]) {
-    const r = await fetch(`${API_URL}/pedidos`, { headers: h as Record<string, string> });
+    const r = await fetchDevelop(`${API_URL}/pedidos`, { headers: h as Record<string, string> });
     expect(r.status, JSON.stringify(h).slice(0, 30)).toBe(401);
   }
 });
@@ -25,7 +26,7 @@ test('API rechaza peticiones sin token o con token basura (401)', async () => {
 test('el token de Firebase solo (sin contexto) no da acceso a pedidos', async () => {
   test.skip(!PASSWORD, 'Falta QA_FIREBASE_DEV_PASSWORD');
   const id = await firebaseIdToken(CUENTAS.admin!);
-  const r = await fetch(`${API_URL}/pedidos`, { headers: { Authorization: `Bearer ${id}` } });
+  const r = await fetchDevelop(`${API_URL}/pedidos`, { headers: { Authorization: `Bearer ${id}` } });
   expect([401, 403]).toContain(r.status);
 });
 

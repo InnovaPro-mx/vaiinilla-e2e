@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { STAFF_URL } from '../playwright.config';
 import { CUENTAS, PASSWORD, Rol } from './app';
+import { esHostPermitido, fetchDevelop, urlDevelop } from './guarda';
 
-// Solo develop. El config ya bloquea dominios de producción.
-export const API_URL = process.env.API_URL ?? 'https://vaiinillaback-development.up.railway.app/api/v1';
-if (/vaiinillaback-production|api\.vaiinilla\.app/.test(API_URL)) throw new Error('API de producción bloqueada');
+// Solo develop, con lista blanca: si API_URL no es el host de develop, este import ya lanza.
+// Todas las peticiones de aquí pasan por fetchDevelop (helpers/guarda.ts).
+export const API_URL = urlDevelop('API_URL');
 export const NEGOCIO_PRUEBA = process.env.QA_NEGOCIO_SLUG ?? 'usagi-pruebas';
 
 let apiKeyCache: string | undefined;
@@ -12,14 +13,16 @@ let apiKeyCache: string | undefined;
 async function firebaseKey(): Promise<string> {
   if (process.env.FIREBASE_WEB_API_KEY) return process.env.FIREBASE_WEB_API_KEY;
   if (apiKeyCache) return apiKeyCache;
-  const html = await (await fetch(STAFF_URL)).text();
+  const html = await (await fetchDevelop(STAFF_URL)).text();
   const pend = [...html.matchAll(/src="([^"]+\.js)"/g)].map((m) => m[1]);
   const vistos = new Set<string>();
   while (pend.length && vistos.size < 60) {
     const u = new URL(pend.shift()!, STAFF_URL).href;
     if (vistos.has(u)) continue;
+    // Solo se leen scripts del panel de develop; uno de otro host (CDN, terceros) se salta.
+    if (!esHostPermitido(u)) continue;
     vistos.add(u);
-    const js = await (await fetch(u)).text();
+    const js = await (await fetchDevelop(u)).text();
     const k = js.match(/AIza[0-9A-Za-z_-]{35}/);
     if (k) return (apiKeyCache = k[0]);
     for (const m of js.matchAll(/["'`](?:\.\/|\/assets\/)?([\w.-]+\.js)["'`]/g)) pend.push('/assets/' + m[1]);
@@ -29,13 +32,13 @@ async function firebaseKey(): Promise<string> {
 
 export async function firebaseIdToken(email: string, password = PASSWORD!): Promise<string> {
   const key = await firebaseKey();
-  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${key}`, {
+  const r = await fetchDevelop(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Referer: STAFF_URL + '/' },
     body: JSON.stringify({ email, password, returnSecureToken: true }),
   });
   const j: any = await r.json();
-  if (!r.ok) throw new Error(`Firebase login ${email}: ${j?.error?.message}`);
+  if (!r.ok) throw new Error(`Firebase login falló: ${j?.error?.message}`);
   return j.idToken;
 }
 
@@ -47,7 +50,7 @@ export class Api {
   async call(method: string, path: string, body?: unknown, idem = true): Promise<Resp> {
     const h: Record<string, string> = { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' };
     if (idem && method !== 'GET') h['Idempotency-Key'] = randomUUID();
-    const r = await fetch(API_URL + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+    const r = await fetchDevelop(API_URL + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
     let j: any = {};
     try { j = await r.json(); } catch { /* sin cuerpo */ }
     return { status: r.status, data: j?.data, error: j?.error };
@@ -82,7 +85,7 @@ export function segundosRetryAfter(valor: string | null): number | null {
  */
 export async function leerAccesos(h: Record<string, string>): Promise<any> {
   for (let intento = 1; ; intento++) {
-    const r = await fetch(`${API_URL}/sesiones/accesos`, { headers: h });
+    const r = await fetchDevelop(`${API_URL}/sesiones/accesos`, { headers: h });
     let j: any = {};
     try { j = await r.json(); } catch { /* sin cuerpo */ }
     if (r.ok) return j;
@@ -106,7 +109,7 @@ export async function apiStaffCon(email: string, password: string, slug: string,
   const m = delNegocio.find((a) => a.rol === rolApi) ?? delNegocio[0];
   if (!m) throw new Error(`${rolApi} no tiene acceso a ${slug}`);
   const rol = rolApi;
-  const r = await fetch(`${API_URL}/sesiones/contexto`, { method: 'POST', headers: h, body: JSON.stringify({ membresia_id: m.membresia_id ?? m.id }) });
+  const r = await fetchDevelop(`${API_URL}/sesiones/contexto`, { method: 'POST', headers: h, body: JSON.stringify({ membresia_id: m.membresia_id ?? m.id }) });
   const j: any = await r.json();
   if (!r.ok) throw new Error(`contexto ${rol}: ${r.status} ${j?.error?.code}`);
   const d = j.data;
@@ -170,7 +173,7 @@ export const CLIENTE_PASSWORD = process.env.QA_CLIENTE_PASSWORD;
 /** Cliente verificado en el negocio de prueba (contexto-cliente). */
 export async function apiCliente(): Promise<Api> {
   const idToken = await firebaseIdToken(CLIENTE_EMAIL!, CLIENTE_PASSWORD!);
-  const r = await fetch(`${API_URL}/sesiones/contexto-cliente`, {
+  const r = await fetchDevelop(`${API_URL}/sesiones/contexto-cliente`, {
     method: 'POST', headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
     body: JSON.stringify({ establecimiento_slug: NEGOCIO_PRUEBA }),
   });

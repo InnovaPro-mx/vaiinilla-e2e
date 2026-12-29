@@ -2,7 +2,7 @@
 
 Pruebas E2E con Playwright para **vaiinilla**: la landing pública y el panel del equipo (Caja, Cocina, admin).
 
-**Solo develop. Nunca producción.** La configuración se niega a correr si alguna URL apunta a `vaiinilla.app`, `www.vaiinilla.app` o `app.vaiinilla.app`.
+**Solo develop. Nunca producción.** La guarda es una lista blanca (`helpers/guarda.ts`): `LANDING_URL`, `STAFF_URL` y `API_URL` tienen que ser `https`, sin usuario, contraseña ni puerto, y con el host exacto de develop (se compara sin importar mayúsculas). Con cualquier otro host la configuración aborta al cargar, antes del globalSetup legal y de cualquier petición. Si la variable está vacía o no existe se usa la URL de develop. Todos los `fetch` de helpers y pruebas pasan por `fetchDevelop`, que solo deja pedir a esos hosts y al login de Firebase (`identitytoolkit.googleapis.com`) y revisa cada redirección; `tests/seguridad/guarda.spec.ts` lo prueba sin red y falla si alguien vuelve a usar `fetch` directo.
 
 | Ambiente | URL |
 |---|---|

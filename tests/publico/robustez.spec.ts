@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { capturarErrores, sinPantallaBlanca } from '../../helpers/app';
+import { exigirHostPermitido } from '../../helpers/guarda';
 
 const SLUG = process.env.QA_NEGOCIO_SLUG ?? 'usagi-pruebas';
 const PROD_HOST = /^(www\.|app\.)?vaiinilla\.app$|vaiinillaback-production|api\.vaiinilla\.app/;
@@ -47,7 +48,8 @@ test('enlaces internos de la landing no están rotos', async ({ page, request, b
   }
   const rotos: string[] = [];
   for (const u of [...vistos].slice(0, 40)) {
-    const r = await request.get(u);
+    exigirHostPermitido(u);
+    const r = await request.get(u, { maxRedirects: 0 });
     if (r.status() >= 400) rotos.push(`${r.status()} ${u}`);
   }
   expect(rotos).toEqual([]);
